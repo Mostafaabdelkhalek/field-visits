@@ -166,3 +166,9 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 6px; font-size: 1
 
 /* competitor products in Lists */
 .item .link.small { padding: 2px 6px; font-size: 13px; }
+
+/* compare tab */
+.cmp td, .cmp th { white-space: nowrap; }
+.cmp-ours { background: var(--pri-l); }
+.cmp-low { color: #0f7a5c; font-weight: 700; }
+.cmp-high { color: #b42318; font-weight: 700; }
