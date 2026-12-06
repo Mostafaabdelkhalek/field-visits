@@ -172,7 +172,7 @@ Pages.users = async (view) => {
     { onSubmit: async (fd) => { await Data.insert('profiles', { full_name: val(fd, 'n'), email: val(fd, 'e'), role: 'rep', manager_id: null, active: true }); route(); } });
 };
 
-// ---------- LISTS (areas / products / competitors) ----------
+// ---------- LISTS (areas / our products) ----------
 Pages.lists = async (view) => {
   if (!isManager()) return go('/more');
   setTitle('Lists', 'more');
@@ -187,17 +187,25 @@ Pages.lists = async (view) => {
           <button class="btn sm ghost red" data-a="del">✕</button></span></div></div>`).join('')}
       <form class="row gap add-row"><input name="name" placeholder="Add ${title.toLowerCase().replace(/s$/, '')}…" required><button class="btn">Add</button></form>
     </section>`;
+  const prodBlock = () => `
+    <section data-table="products"><h3>Our products <span class="count">${S.products.length}</span></h3>
+      ${pfGroup(S.products, 'products').map(([cat, rs]) => `<h4 class="date-h">${esc(cat)} <span class="count">${rs.length}</span></h4>
+      ${rs.map((r) => `<div class="item slim" data-id="${r.id}"><div class="item-main row-between">
+        <span>${esc(r.name)}${r.active === false ? ' <span class="muted small">(hidden)</span>' : ''}<div class="muted small">${esc(pfDetail(r))}</div></span>
+        <span class="row gap-s">
+          <button class="btn sm ghost" data-a="toggle">${r.active === false ? 'Activate' : 'Hide'}</button>
+          <button class="btn sm ghost" data-a="rename">Edit</button>
+          <button class="btn sm ghost red" data-a="del">✕</button></span></div></div>`).join('')}`).join('') || '<div class="empty">No products yet.</div>'}
+      <button class="btn block" id="addProd">＋ Add product</button>
+    </section>`;
   view.innerHTML =
     block('areas', 'Areas', S.areas) +
-    block('products', 'Our products', S.products, (r) => (r.active === false ? ' <span class="muted small">(hidden)</span>' : '')) +
-    block('competitors', 'Competitors', S.competitors, (r) => {
-      const ps = S.competitor_products.filter((p) => p.competitor_id === r.id);
-      return ps.map((p) => `<div class="muted small">${esc(p.name)}${cpDetail(p) ? ' — ' + esc(cpDetail(p)) : ''} <button type="button" class="link small" data-a="editprod" data-pid="${p.id}">Edit</button></div>`).join('')
-        + '<button type="button" class="link small" data-a="addprod">＋ Add product</button>';
-    });
+    prodBlock() +
+    '<p class="muted small">Competitor products are added from the <a href="#/competitors">Competitors</a> tab.</p>';
   $$('section[data-table]', view).forEach((sec) => {
     const table = sec.dataset.table;
-    $('form', sec).onsubmit = async (e) => {
+    if (table === 'products') $('#addProd', sec).onclick = () => pfSheet('products', null, () => route());
+    else $('form', sec).onsubmit = async (e) => {
       e.preventDefault();
       try { await Data.insert(table, { name: e.target.name.value.trim() }); toast('Added'); route(); } catch (err) { toast(errMsg(err), 'err'); }
     };
@@ -205,9 +213,8 @@ Pages.lists = async (view) => {
       const id = b.closest('[data-id]').dataset.id;
       const row = byId(S[table], id);
       try {
-        if (b.dataset.a === 'addprod') return cprodSheet(null, id, () => route());
-        if (b.dataset.a === 'editprod') return cprodSheet(byId(S.competitor_products, b.dataset.pid), id, () => route());
         if (b.dataset.a === 'toggle') { await Data.update(table, id, { active: row.active === false }); route(); }
+        if (b.dataset.a === 'rename' && table === 'products') return pfSheet('products', row, () => route());
         if (b.dataset.a === 'rename') {
           sheet('Rename', field('Name', `<input name="n" value="${esc(row.name)}" required>`),
             { onSubmit: async (fd) => { await Data.update(table, id, { name: val(fd, 'n') }); route(); } });

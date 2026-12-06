@@ -87,14 +87,17 @@
     const areas = ['قويسنا', 'العبور', 'الزقازيق', 'بلبيس', 'منيا القمح', 'صان الحجر', 'ابو حماد'].map((name) => ({ id: uid(), name }));
     const A = Object.fromEntries(areas.map((a) => [a.name, a.id]));
     const products = [
-      ['Methionine Liquid', 'Amino acids'], ['Methionine Powder', 'Amino acids'], ['Threonine', 'Amino acids'],
-      ['Vitamin premix', 'Premix'], ['Enzymes', 'Additives'],
-    ].map(([name, category]) => ({ id: uid(), name, category, active: true }));
+    ['Methionine Liquid', 'Feed additive', 'Amino acids', 'Methionine', 'DL-methionine', 'Our company', '1.5 kg/ton', 95],
+    ['Methionine Powder', 'Feed additive', 'Amino acids', 'Methionine', 'DL-methionine', 'Our company', '1.5 kg/ton', 88],
+    ['Threonine', 'Feed additive', 'Amino acids', 'Threonine', 'L-threonine', 'Our company', '0.8 kg/ton', 60],
+    ['Vitamin premix', 'Feed additive', 'Premix', '', '', 'Our company', '1 kg/ton', 40],
+    ['Enzymes', 'Feed additive', 'Enzymes', 'NSP', 'Xylanase', 'Our company', '100 g/ton', 120],
+  ].map(([name, category, family, sub_family, active_ingredient, company, dose, price]) => ({ id: uid(), name, category, family, sub_family, active_ingredient, company, dose, price, active: true }));
     const comp = ['Evonik', 'Chinese generic', 'Hendrix'].map((name) => ({ id: uid(), name }));
     const cprod = [
-    { id: uid(), competitor_id: comp[0].id, name: 'Methionine powder', category: 'Feed additive', family: 'Amino acids', sub_family: 'Methionine', active_ingredient: 'DL-methionine', company: 'Evonik' },
-    { id: uid(), competitor_id: comp[1].id, name: 'Threonine', category: 'Feed additive', family: 'Amino acids', sub_family: 'Threonine', active_ingredient: 'L-threonine', company: 'Chinese generic' },
-    { id: uid(), competitor_id: comp[2].id, name: 'Layer concentrate', category: 'Feed additive', family: 'Premix', sub_family: '', active_ingredient: '', company: 'Hendrix' },
+    { id: uid(), competitor_id: comp[0].id, name: 'Methionine powder', category: 'Feed additive', family: 'Amino acids', sub_family: 'Methionine', active_ingredient: 'DL-methionine', company: 'Evonik', dose: '1.5 kg/ton', price: 270 },
+    { id: uid(), competitor_id: comp[1].id, name: 'Threonine', category: 'Feed additive', family: 'Amino acids', sub_family: 'Threonine', active_ingredient: 'L-threonine', company: 'Chinese generic', dose: '', price: 240 },
+    { id: uid(), competitor_id: comp[2].id, name: 'Layer concentrate', category: 'Feed additive', family: 'Premix', sub_family: '', active_ingredient: '', company: 'Hendrix', dose: '', price: null },
   ];
     const C = (name, area, rep, contact, pot, type, notes = '') =>
       ({ id: uid(), name, area_id: A[area], rep_id: rep, contact_person: contact, potentiality: pot, client_type: type, phone: '', notes, created_at: new Date().toISOString() });

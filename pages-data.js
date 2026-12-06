@@ -151,13 +151,26 @@ function bindCompRows(root, rows) {
   }));
 }
 
+// competitor products: grouped by category, searchable
+function cpProductsHtml(query) {
+  const q = normKey(query.s || '');
+  const list = S.competitor_products.filter((p) => !q || normKey([p.name, p.category, p.family, p.sub_family, p.active_ingredient, p.company, p.dose].join(' ')).includes(q));
+  return `
+    <button class="btn primary block" id="addCp">＋ Add competitor product</button>
+    <input type="search" id="cpSearch" value="${esc(query.s || '')}" placeholder="Search product, family, company… (Enter)" autocomplete="off">
+    ${pfGroup(list, 'competitor_products').map(([cat, rs]) => `<h4 class="date-h">${esc(cat)} <span class="count">${rs.length}</span></h4>
+      ${rs.map((p) => `<div class="item slim" data-cp="${p.id}"><div class="item-main row-between"><span><b>${esc(p.name)}</b><div class="muted small">${esc(pfDetail(p))}</div></span>
+        ${isManager() ? '<button class="btn sm ghost" data-a="editcp">Edit</button>' : ''}</div></div>`).join('')}`).join('') || '<div class="empty">No competitor products yet. Add the first one above.</div>'}`;
+}
+
 Pages.competitors = async (view, args, query) => {
   setTitle('Competitors');
-  const tab = query.tab || 'board';
+  const tab = query.tab || 'products';
+  if (tab === 'products') await loadLookups();
   const days = +(query.days || 90);
   const q = { gte: { entry_date: addDays(today(), -days + 1) }, order: 'entry_date', desc: true };
   let rows = await Data.list('competitor_entries', q);
-  if (query.comp) rows = rows.filter((e) => (byId(S.competitor_products, e.competitor_product_id) || {}).competitor_id === query.comp);
+  if (query.cat) rows = rows.filter((e) => sameKey((byId(S.competitor_products, e.competitor_product_id) || {}).category, query.cat));
   if (query.prod) rows = rows.filter((e) => e.competitor_product_id === query.prod);
   if (query.area) rows = rows.filter((e) => e.area_id === query.area);
 
@@ -171,14 +184,14 @@ Pages.competitors = async (view, args, query) => {
   const boardRows = Object.values(board).sort((a, b) => cprodLabel(a.id).localeCompare(cprodLabel(b.id)));
 
   view.innerHTML = `
-    <div class="tabs">${[['board', 'Price board'], ['entries', 'All entries']].map(([k, l]) => `<a class="${k === tab ? 'on' : ''}" href="#/competitors?${new URLSearchParams({ ...query, tab: k })}">${l}</a>`).join('')}</div>
-    <form class="filters" id="cpf">
+    <div class="tabs">${[['products', 'Products'], ['board', 'Price board'], ['entries', 'All entries']].map(([k, l]) => `<a class="${k === tab ? 'on' : ''}" href="#/competitors?${new URLSearchParams({ ...query, tab: k })}">${l}</a>`).join('')}</div>
+    <form class="filters" id="cpf" ${tab === 'products' ? 'hidden' : ''}>
       <select name="days">${[[30, 'Last 30 days'], [90, 'Last 90 days'], [180, 'Last 6 months'], [365, 'Last year']].map(([d, l]) => opt(d, l, d === days)).join('')}</select>
-      <select name="comp">${options(S.competitors, query.comp, { blank: 'All competitors' })}</select>
+      <select name="cat">${opt('', 'All categories', !query.cat)}${pfCategories('competitor_products').map((c) => opt(c, c, sameKey(c, query.cat))).join('')}</select>
       <select name="area">${options(S.areas, query.area, { blank: 'All areas' })}</select>
       <input type="hidden" name="tab" value="${tab}">
     </form>
-    ${tab === 'board' ? (boardRows.length ? `<div class="table-wrap"><table class="table">
+    ${tab === 'products' ? cpProductsHtml(query) : tab === 'board' ? (boardRows.length ? `<div class="table-wrap"><table class="table">
         <thead><tr><th>Competitor product</th><th>Latest price</th><th>Min–Max</th><th>Mentions</th></tr></thead>
         <tbody>${boardRows.map((b) => `<tr data-prod="${b.id}">
           <td><b>${esc(cprodLabel(b.id))}</b></td>
@@ -188,11 +201,16 @@ Pages.competitors = async (view, args, query) => {
         <p class="muted small">Tap a product to see all its entries.</p>` : '<div class="empty">No competitor info in this period.</div>')
       : (query.prod ? `<div class="chip on">${esc(cprodLabel(query.prod))} <a href="#/competitors?${new URLSearchParams({ ...query, prod: '' })}">✕</a></div>` : '') +
         (rows.map(compRow).join('') || '<div class="empty">No entries.</div>')}
-    <a class="fab" href="#/competitor/new" aria-label="Add competitor info">＋</a>`;
+    ${tab === 'products' ? '' : '<a class="fab" href="#/competitor/new" aria-label="Add competitor info">＋</a>'}`;
   const f = $('#cpf');
   $$('select', f).forEach((el) => (el.onchange = () => go('/competitors?' + new URLSearchParams([...new FormData(f)].filter(([, v]) => v)))));
   $$('[data-prod]', view).forEach((tr) => (tr.onclick = () => go('/competitors?' + new URLSearchParams({ ...query, tab: 'entries', prod: tr.dataset.prod }))));
   bindCompRows(view, rows);
+  if (tab === 'products') {
+    $('#addCp', view).onclick = () => pfSheet('competitor_products', null, () => route());
+    $$('[data-a="editcp"]', view).forEach((b) => (b.onclick = () => pfSheet('competitor_products', byId(S.competitor_products, b.closest('[data-cp]').dataset.cp), () => route())));
+    $('#cpSearch', view).addEventListener('search', (e) => go('/competitors?' + new URLSearchParams({ tab: 'products', s: e.target.value.trim() })));
+  }
 };
 
 Pages.competitor = async (view, args, query) => {
@@ -202,10 +220,8 @@ Pages.competitor = async (view, args, query) => {
   view.innerHTML = `
   <form id="cf" class="form">
     <p class="muted small">Record what competitors are selling in the field — product, price, who is buying.</p>
-    ${field('Competitor *', `<select name="competitor_id" required>${options(S.competitors, null, { blank: '— Select —' })}${opt('__new', '＋ New competitor…')}</select>`)}
-    <div id="newComp" hidden>${field('New competitor name', '<input name="new_comp" placeholder="e.g. Evonik">')}</div>
-    ${field('Product *', `<select name="cprod_id" required disabled>${opt('', 'Select competitor first')}</select>`)}
-    <div id="newProd" hidden>${cpFields()}</div>
+    ${field('Competitor product *', `<select name="cprod_id" required>${opt('', '— Select —', true)}${pfGroup(S.competitor_products, 'competitor_products').map(([cat, rs]) => `<optgroup label="${esc(cat)}">${rs.map((p) => opt(p.id, p.name + (p.company ? ' — ' + p.company : ''), false)).join('')}</optgroup>`).join('')}${opt('__new', '＋ New product…', false)}</select>`)}
+    <div id="newProd" hidden>${pfFields('competitor_products')}</div>
     <div class="grid2">
       ${field('Price', '<input name="price" type="number" step="any" inputmode="decimal" placeholder="optional">')}
       ${field('Unit', `<select name="unit">${UNITS.map((u) => opt(u, 'per ' + u, u === 'kg')).join('')}</select>`)}
@@ -218,23 +234,8 @@ Pages.competitor = async (view, args, query) => {
     <label class="switch"><input type="checkbox" name="another"> <span>Add another after saving</span></label>
   </form>`;
   const form = $('#cf');
-  const compSel = form.competitor_id, prodSel = form.cprod_id;
-  const fillProducts = () => {
-    const cid = compSel.value;
-    $('#newComp').hidden = cid !== '__new';
-    if (!cid) { prodSel.disabled = true; prodSel.innerHTML = opt('', 'Select competitor first'); $('#newProd').hidden = true; return; }
-    const list = cid === '__new' ? [] : S.competitor_products.filter((p) => p.competitor_id === cid);
-    prodSel.disabled = false;
-    prodSel.innerHTML = (list.length ? options(list.map((p) => ({ id: p.id, name: p.name + (cpPath(p) ? ' — ' + cpPath(p) : '') })), null, { blank: '— Select —' }) : '') + opt('__new', '＋ New product…', !list.length);
-    $('#newProd').hidden = prodSel.value !== '__new';
-  };
-  const cp = bindCpFields($('#newProd'));
-  let companyTouched = false;
-  cp.company.addEventListener('input', () => { companyTouched = true; });
-  const compNameNow = () => (compSel.value === '__new' ? cleanTxt(form.new_comp.value) : nameOf(S.competitors, compSel.value));
-  const syncCompany = () => { if (!companyTouched) cp.company.value = compNameNow(); };
-  compSel.onchange = () => { fillProducts(); syncCompany(); };
-  form.new_comp.addEventListener('input', syncCompany);
+  const prodSel = form.cprod_id;
+  pfBind($('#newProd'), 'competitor_products');
   prodSel.onchange = () => { $('#newProd').hidden = prodSel.value !== '__new'; };
   form.client_id.onchange = () => { const c = byId(S.clients, form.client_id.value); if (c && c.area_id) form.area_id.value = c.area_id; };
   form.onsubmit = async (e) => {
@@ -242,25 +243,12 @@ Pages.competitor = async (view, args, query) => {
     const fd = new FormData(form);
     const btn = $('button[type=submit]', form); btn.disabled = true;
     try {
-      let compId = val(fd, 'competitor_id');
-      let pdata = null;
-      if (val(fd, 'cprod_id') === '__new') {
-        pdata = readCpFields($('#newProd'), { defaultCompany: compId === '__new' ? cleanTxt(val(fd, 'new_comp')) : nameOf(S.competitors, compId) });
-      }
-      if (compId === '__new') {
-        const nm = val(fd, 'new_comp'); if (!nm) throw new Error('Write the competitor name');
-        const ex = S.competitors.find((c) => c.name.toLowerCase() === nm.toLowerCase());
-        compId = ex ? ex.id : (await Data.insert('competitors', { name: nm })).id;
-        if (!ex) S.competitors.push({ id: compId, name: nm });
-      }
       let prodId = val(fd, 'cprod_id');
       if (prodId === '__new') {
-        const ex = S.competitor_products.find((p) => p.competitor_id === compId && sameKey(p.name, pdata.name));
+        const pdata = pfRead($('#newProd'), { table: 'competitor_products', dupCheck: false });
+        const ex = S.competitor_products.find((p) => sameKey(p.name, pdata.name) && sameKey(p.company, pdata.company));
         if (ex) prodId = ex.id;
-        else {
-          const saved = await Data.insert('competitor_products', { competitor_id: compId, ...pdata });
-          S.competitor_products.push(saved); prodId = saved.id;
-        }
+        else { const saved = await Data.insert('competitor_products', pdata); S.competitor_products.push(saved); prodId = saved.id; }
       }
       const price = val(fd, 'price');
       await Data.insert('competitor_entries', {
