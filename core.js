@@ -112,6 +112,97 @@ async function loadLookups() {
   ]);
   Object.assign(S, { profiles, areas, products, competitors, competitor_products, clients });
 }
+
+// ---------- competitor products: category > family > sub-family > active ingredient > product > company ----------
+const PRODUCT_CATEGORIES = ['Vaccine', 'Therapeutic', 'Feed additive'];
+const cleanTxt = (s) => String(s || '').trim().replace(/\s+/g, ' ');
+const normKey = (s) => cleanTxt(s).toLowerCase();
+const sameKey = (a, b) => normKey(a) === normKey(b);
+// unique values (case-insensitive) of a competitor-product column, optionally limited by a filter
+function cpValues(col, filter = () => true) {
+  const seen = new Map();
+  S.competitor_products.filter(filter).forEach((p) => { const v = cleanTxt(p[col]); if (v && !seen.has(normKey(v))) seen.set(normKey(v), v); });
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+const cpCategories = () => [...PRODUCT_CATEGORIES,
+  ...cpValues('category').filter((c) => !PRODUCT_CATEGORIES.some((b) => sameKey(b, c)))];
+const cpPath = (p) => [p.family, p.sub_family, p.active_ingredient].filter(Boolean).join(' › ');
+const cpDetail = (p) => [p.category, cpPath(p), p.company].filter(Boolean).join(' · ');
+
+// The 6 fields, in order. Family / sub-family / ingredient / company are suggested from what already exists
+// under the chosen category, or typed fresh. No "required" attributes on purpose (it can sit in a hidden block).
+function cpFields(p = {}, defaultCompany = '') {
+  return `
+    ${field('Category *', `<select name="category">${opt('', '— Select —', !p.category)}${cpCategories().map((c) => opt(c, c, sameKey(c, p.category))).join('')}${isManager() ? opt('__new', '＋ New category…', false) : ''}</select>`)}
+    <div data-newcat hidden>${field('New category', '<input name="new_category" autocomplete="off">')}</div>
+    ${field('Family', `<input name="family" list="dlFamily" value="${esc(p.family || '')}" placeholder="e.g. Antibiotic, Enzymes, Live" autocomplete="off">`)}
+    ${field('Sub-family', `<input name="sub_family" list="dlSub" value="${esc(p.sub_family || '')}" placeholder="e.g. Macrolides, MSP, Phytase" autocomplete="off">`)}
+    ${field('Active ingredient', `<input name="active_ingredient" list="dlIng" value="${esc(p.active_ingredient || '')}" autocomplete="off">`)}
+    ${field('Product name *', `<input name="pname" value="${esc(p.name || '')}" placeholder="e.g. Methionine powder 99%" autocomplete="off">`)}
+    ${field('Company', `<input name="company" list="dlCompany" value="${esc(p.company != null ? p.company : defaultCompany)}" autocomplete="off">`)}
+    <datalist id="dlFamily"></datalist><datalist id="dlSub"></datalist><datalist id="dlIng"></datalist><datalist id="dlCompany"></datalist>`;
+}
+// make the suggestions follow the chosen category / family. Returns { fill, company }.
+function bindCpFields(root) {
+  const q = (n) => root.querySelector(`[name="${n}"]`);
+  const fill = () => {
+    const c = q('category').value === '__new' ? '' : q('category').value;
+    const fam = cleanTxt(q('family').value);
+    const inCat = (x) => !c || sameKey(x.category, c);
+    const set = (id, arr) => { root.querySelector('#' + id).innerHTML = arr.map((v) => `<option value="${esc(v)}"></option>`).join(''); };
+    set('dlFamily', cpValues('family', inCat));
+    set('dlSub', cpValues('sub_family', (x) => inCat(x) && (!fam || sameKey(x.family, fam))));
+    set('dlIng', cpValues('active_ingredient', (x) => inCat(x) && (!fam || sameKey(x.family, fam))));
+    set('dlCompany', cpValues('company'));
+  };
+  q('category').addEventListener('change', () => { root.querySelector('[data-newcat]').hidden = q('category').value !== '__new'; fill(); });
+  q('family').addEventListener('input', fill);
+  fill();
+  return { fill, company: q('company') };
+}
+// read + clean the 6 fields; spelling is matched to what already exists (ignoring case). Throws Error on bad input.
+function readCpFields(root, { competitorId = null, selfId = null, defaultCompany = '' } = {}) {
+  const q = (n) => root.querySelector(`[name="${n}"]`);
+  const rawCat = q('category').value === '__new' ? cleanTxt(q('new_category').value) : q('category').value;
+  if (!rawCat) throw new Error('Choose the category');
+  const name = cleanTxt(q('pname').value);
+  if (!name) throw new Error('Write the product name');
+  const category = cpCategories().find((c) => sameKey(c, rawCat)) || rawCat;
+  const inCat = (x) => sameKey(x.category, category);
+  const canon = (col, v, filter) => { v = cleanTxt(v); return v ? (cpValues(col, filter).find((x) => sameKey(x, v)) || v) : null; };
+  const family = canon('family', q('family').value, inCat);
+  const data = {
+    name, category, family,
+    sub_family: canon('sub_family', q('sub_family').value, (x) => inCat(x) && sameKey(x.family, family)),
+    active_ingredient: canon('active_ingredient', q('active_ingredient').value, inCat),
+    company: canon('company', q('company').value || defaultCompany),
+  };
+  if (competitorId && S.competitor_products.some((x) => x.id !== selfId && x.competitor_id === competitorId && sameKey(x.name, name))) {
+    throw new Error('This product already exists for this competitor');
+  }
+  return data;
+}
+// Add / edit a competitor product from Lists
+function cprodSheet(row, competitorId, onSaved) {
+  const p = row || {};
+  const compId = p.competitor_id || competitorId;
+  const compName = nameOf(S.competitors, compId);
+  const s = sheet(p.id ? 'Edit product' : `Add product — ${compName}`, cpFields(p, compName), { onSubmit: async () => {
+    let data;
+    try { data = readCpFields($('form', s), { competitorId: compId, selfId: p.id, defaultCompany: compName }); }
+    catch (e) { toast(errMsg(e), 'err'); return false; }
+    try {
+      let saved;
+      if (p.id) { saved = await Data.update('competitor_products', p.id, data); Object.assign(byId(S.competitor_products, p.id), saved); }
+      else { saved = await Data.insert('competitor_products', { competitor_id: compId, ...data }); S.competitor_products.push(saved); }
+      toast(p.id ? 'Saved' : 'Product added');
+      if (onSaved) onSaved(saved);
+    } catch (e) { toast(errMsg(e), 'err'); return false; }
+  } });
+  bindCpFields($('form', s));
+  return s;
+}
+
 const myReps = () => S.profiles.filter((p) => p.active !== false && (isAdmin() ? true : p.id === S.me.id || p.manager_id === S.me.id));
 
 // ---------- router ----------
