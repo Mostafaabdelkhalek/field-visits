@@ -192,7 +192,8 @@ Pages.lists = async (view) => {
     block('products', 'Our products', S.products, (r) => (r.active === false ? ' <span class="muted small">(hidden)</span>' : '')) +
     block('competitors', 'Competitors', S.competitors, (r) => {
       const ps = S.competitor_products.filter((p) => p.competitor_id === r.id);
-      return ps.length ? `<div class="muted small">${ps.map((p) => esc(p.name)).join(', ')}</div>` : '';
+      return ps.map((p) => `<div class="muted small">${esc(p.name)}${cpDetail(p) ? ' — ' + esc(cpDetail(p)) : ''} <button type="button" class="link small" data-a="editprod" data-pid="${p.id}">Edit</button></div>`).join('')
+        + '<button type="button" class="link small" data-a="addprod">＋ Add product</button>';
     });
   $$('section[data-table]', view).forEach((sec) => {
     const table = sec.dataset.table;
@@ -204,6 +205,8 @@ Pages.lists = async (view) => {
       const id = b.closest('[data-id]').dataset.id;
       const row = byId(S[table], id);
       try {
+        if (b.dataset.a === 'addprod') return cprodSheet(null, id, () => route());
+        if (b.dataset.a === 'editprod') return cprodSheet(byId(S.competitor_products, b.dataset.pid), id, () => route());
         if (b.dataset.a === 'toggle') { await Data.update(table, id, { active: row.active === false }); route(); }
         if (b.dataset.a === 'rename') {
           sheet('Rename', field('Name', `<input name="n" value="${esc(row.name)}" required>`),

@@ -92,10 +92,10 @@
     ].map(([name, category]) => ({ id: uid(), name, category, active: true }));
     const comp = ['Evonik', 'Chinese generic', 'Hendrix'].map((name) => ({ id: uid(), name }));
     const cprod = [
-      { id: uid(), competitor_id: comp[0].id, name: 'Methionine powder' },
-      { id: uid(), competitor_id: comp[1].id, name: 'Threonine' },
-      { id: uid(), competitor_id: comp[2].id, name: 'Layer concentrate' },
-    ];
+    { id: uid(), competitor_id: comp[0].id, name: 'Methionine powder', category: 'Feed additive', family: 'Amino acids', sub_family: 'Methionine', active_ingredient: 'DL-methionine', company: 'Evonik' },
+    { id: uid(), competitor_id: comp[1].id, name: 'Threonine', category: 'Feed additive', family: 'Amino acids', sub_family: 'Threonine', active_ingredient: 'L-threonine', company: 'Chinese generic' },
+    { id: uid(), competitor_id: comp[2].id, name: 'Layer concentrate', category: 'Feed additive', family: 'Premix', sub_family: '', active_ingredient: '', company: 'Hendrix' },
+  ];
     const C = (name, area, rep, contact, pot, type, notes = '') =>
       ({ id: uid(), name, area_id: A[area], rep_id: rep, contact_person: contact, potentiality: pot, client_type: type, phone: '', notes, created_at: new Date().toISOString() });
     const clients = [

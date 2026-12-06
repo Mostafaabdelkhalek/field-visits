@@ -205,7 +205,7 @@ Pages.competitor = async (view, args, query) => {
     ${field('Competitor *', `<select name="competitor_id" required>${options(S.competitors, null, { blank: '— Select —' })}${opt('__new', '＋ New competitor…')}</select>`)}
     <div id="newComp" hidden>${field('New competitor name', '<input name="new_comp" placeholder="e.g. Evonik">')}</div>
     ${field('Product *', `<select name="cprod_id" required disabled>${opt('', 'Select competitor first')}</select>`)}
-    <div id="newProd" hidden>${field('New product name', '<input name="new_prod" placeholder="e.g. Methionine powder 99%">')}</div>
+    <div id="newProd" hidden>${cpFields()}</div>
     <div class="grid2">
       ${field('Price', '<input name="price" type="number" step="any" inputmode="decimal" placeholder="optional">')}
       ${field('Unit', `<select name="unit">${UNITS.map((u) => opt(u, 'per ' + u, u === 'kg')).join('')}</select>`)}
@@ -225,10 +225,16 @@ Pages.competitor = async (view, args, query) => {
     if (!cid) { prodSel.disabled = true; prodSel.innerHTML = opt('', 'Select competitor first'); $('#newProd').hidden = true; return; }
     const list = cid === '__new' ? [] : S.competitor_products.filter((p) => p.competitor_id === cid);
     prodSel.disabled = false;
-    prodSel.innerHTML = (list.length ? options(list, null, { blank: '— Select —' }) : '') + opt('__new', '＋ New product…', !list.length);
+    prodSel.innerHTML = (list.length ? options(list.map((p) => ({ id: p.id, name: p.name + (cpPath(p) ? ' — ' + cpPath(p) : '') })), null, { blank: '— Select —' }) : '') + opt('__new', '＋ New product…', !list.length);
     $('#newProd').hidden = prodSel.value !== '__new';
   };
-  compSel.onchange = fillProducts;
+  const cp = bindCpFields($('#newProd'));
+  let companyTouched = false;
+  cp.company.addEventListener('input', () => { companyTouched = true; });
+  const compNameNow = () => (compSel.value === '__new' ? cleanTxt(form.new_comp.value) : nameOf(S.competitors, compSel.value));
+  const syncCompany = () => { if (!companyTouched) cp.company.value = compNameNow(); };
+  compSel.onchange = () => { fillProducts(); syncCompany(); };
+  form.new_comp.addEventListener('input', syncCompany);
   prodSel.onchange = () => { $('#newProd').hidden = prodSel.value !== '__new'; };
   form.client_id.onchange = () => { const c = byId(S.clients, form.client_id.value); if (c && c.area_id) form.area_id.value = c.area_id; };
   form.onsubmit = async (e) => {
@@ -237,6 +243,10 @@ Pages.competitor = async (view, args, query) => {
     const btn = $('button[type=submit]', form); btn.disabled = true;
     try {
       let compId = val(fd, 'competitor_id');
+      let pdata = null;
+      if (val(fd, 'cprod_id') === '__new') {
+        pdata = readCpFields($('#newProd'), { defaultCompany: compId === '__new' ? cleanTxt(val(fd, 'new_comp')) : nameOf(S.competitors, compId) });
+      }
       if (compId === '__new') {
         const nm = val(fd, 'new_comp'); if (!nm) throw new Error('Write the competitor name');
         const ex = S.competitors.find((c) => c.name.toLowerCase() === nm.toLowerCase());
@@ -245,10 +255,12 @@ Pages.competitor = async (view, args, query) => {
       }
       let prodId = val(fd, 'cprod_id');
       if (prodId === '__new') {
-        const nm = val(fd, 'new_prod'); if (!nm) throw new Error('Write the product name');
-        const ex = S.competitor_products.find((p) => p.competitor_id === compId && p.name.toLowerCase() === nm.toLowerCase());
-        prodId = ex ? ex.id : (await Data.insert('competitor_products', { competitor_id: compId, name: nm })).id;
-        if (!ex) S.competitor_products.push({ id: prodId, competitor_id: compId, name: nm });
+        const ex = S.competitor_products.find((p) => p.competitor_id === compId && sameKey(p.name, pdata.name));
+        if (ex) prodId = ex.id;
+        else {
+          const saved = await Data.insert('competitor_products', { competitor_id: compId, ...pdata });
+          S.competitor_products.push(saved); prodId = saved.id;
+        }
       }
       const price = val(fd, 'price');
       await Data.insert('competitor_entries', {
