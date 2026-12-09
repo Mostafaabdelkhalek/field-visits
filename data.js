@@ -100,7 +100,7 @@
     { id: uid(), competitor_id: comp[2].id, name: 'Layer concentrate', category: 'Feed additive', family: 'Premix', sub_family: '', active_ingredient: '', company: 'Hendrix', dose: '', price: null },
   ];
     const C = (name, area, rep, contact, pot, type, notes = '') =>
-      ({ id: uid(), name, area_id: A[area], rep_id: rep, contact_person: contact, potentiality: pot, client_type: type, phone: '', notes, created_at: new Date().toISOString() });
+      ({ id: uid(), name, area_id: A[area], rep_id: rep, contact_person: contact, potentiality: pot, client_type: type, segment: type === 'Feed mill' ? 'Feed mill' : 'Farm', farm_types: type === 'Layer farm' ? ['Layer'] : type === 'Feed mill' ? [] : ['Broiler'], governorate: 'Sharkia', consultant: '', classification: null, phone: '', notes, created_at: new Date().toISOString() });
     const clients = [
       C('المتميز', 'قويسنا', P.r1, 'خالد رزق', 'Medium', 'Feed mill'),
       C('الهدى', 'قويسنا', P.r1, 'احمد عادل', 'Medium', 'Feed mill'),

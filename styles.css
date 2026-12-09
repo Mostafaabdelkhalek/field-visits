@@ -172,3 +172,16 @@ code { background: var(--bg); padding: 2px 6px; border-radius: 6px; font-size: 1
 .cmp-ours { background: var(--pri-l); }
 .cmp-low { color: #0f7a5c; font-weight: 700; }
 .cmp-high { color: #b42318; font-weight: 700; }
+
+/* hidden must win over display:flex etc. */
+[hidden] { display: none !important; }
+/* clients */
+.tag.seg { background: #e8f0fe; color: #174ea6; }
+.tag.seg.full { background: #fef3c7; color: #92400e; }
+a.chip { text-decoration: none; color: inherit; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+.chips.scroll .chip { white-space: nowrap; }
+.chip .n { color: var(--muted); font-size: 12px; }
+.pot-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 10px 0; }
+.pot-card { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.pot-card b { display: block; font-size: 18px; }

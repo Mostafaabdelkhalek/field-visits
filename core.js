@@ -219,6 +219,76 @@ function pfSheet(table, row, onSaved) {
   return s;
 }
 
+// ---------- clients: type (segment) / farm types / potentials ----------
+const SEGMENTS = ['Feed mill', 'Full account', 'Farm', 'Distributor', 'Consultant'];
+const FARM_TYPES = ['Broiler', 'Layer', 'Breeder'];
+const CLASSES = ['A', 'A-', 'B+', 'B', 'C'];
+const POT_FIELDS = [
+  { key: 'pot_feed_mill', label: 'Feed mill', unit: 'per month' },
+  { key: 'pot_broiler', label: 'Broiler', unit: 'per cycle', farm: 'Broiler' },
+  { key: 'pot_layer', label: 'Layer', unit: 'per year', farm: 'Layer' },
+  { key: 'pot_breeder', label: 'Breeder', unit: 'per year', farm: 'Breeder' },
+];
+const segOf = (c) => c.segment || c.client_type || '';
+const farmsOf = (c) => (Array.isArray(c.farm_types) ? c.farm_types : []);
+// which potential boxes make sense for a type + farm types
+const potRelevant = (f, seg, farms) => (f.farm ? (seg === 'Full account' || seg === 'Farm') && farms.includes(f.farm) : seg === 'Feed mill' || seg === 'Full account');
+const fmtNum = (n) => Number(n).toLocaleString();
+const segTags = (c) => `<span class="tag seg ${segOf(c) === 'Full account' ? 'full' : ''}">${esc(segOf(c) || 'No type')}</span>${farmsOf(c).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}`;
+
+// ---- one spelling per name: "Tal Arak" / "Talrak" / "talrak" are the same place ----
+function lev(a, b) {
+  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+const nameKey = (s) => {
+  let k = String(s || '').toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '');
+  k = k.replace(/abu/g, 'abo').replace(/q/g, 'k').replace(/(.)\1+/g, '$1');
+  if (/^(el|al)/.test(k) && k.length > 5) k = k.slice(2);
+  return k;
+};
+// the existing item whose name is the same or very close, else null
+function similarName(list, value, get = (x) => x) {
+  const k = nameKey(value); if (!k) return null;
+  let best = null, bd = 99;
+  for (const it of list) {
+    const nk = nameKey(get(it)); if (!nk) continue;
+    if (nk === k) return it;
+    const len = Math.min(nk.length, k.length);
+    const lim = len >= 9 ? 2 : len >= 5 ? 1 : 0;
+    const d = lev(k, nk);
+    if (d <= lim && d < bd) { best = it; bd = d; }
+  }
+  return best;
+}
+// pool = array of existing spellings. Returns the existing spelling if there is one, else the cleaned value.
+function canonFrom(pool, value) {
+  const v = cleanTxt(value); if (!v) return '';
+  return similarName(pool, v) || v;
+}
+// several names in one box, separated by "/"
+function canonMulti(pool, value) {
+  const out = [], p = pool.slice();
+  String(value || '').split('/').map(cleanTxt).filter(Boolean).forEach((t) => {
+    const c = canonFrom(p, t);
+    if (!out.some((x) => nameKey(x) === nameKey(c))) { out.push(c); p.push(c); }
+  });
+  return out.join(' / ');
+}
+// exact-same name (ignoring case, spaces and punctuation) — used to block real duplicates
+const plainKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]/g, '');
+const consultantPool = () => {
+  const seen = new Map();
+  S.clients.forEach((x) => String(x.consultant || '').split('/').map(cleanTxt).filter(Boolean).forEach((t) => { if (!seen.has(normKey(t))) seen.set(normKey(t), t); }));
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+};
+
 const myReps = () => S.profiles.filter((p) => p.active !== false && (isAdmin() ? true : p.id === S.me.id || p.manager_id === S.me.id));
 
 // ---------- router ----------

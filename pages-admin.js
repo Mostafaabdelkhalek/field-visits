@@ -229,37 +229,99 @@ Pages.lists = async (view) => {
 };
 
 // ---------- IMPORT CLIENTS ----------
-const IMPORT_COLS = ['Name', 'Area', 'Rep email', 'Contact person', 'Title', 'Phone', 'Potentiality', 'Type'];
+const IMPORT_FIELDS = [
+  ['name', 'Name'], ['segment', 'Type'], ['farm_types', 'Farm types'], ['governorate', 'Governorate'], ['area', 'Area'],
+  ['contact_person', 'Key person'], ['contact_title', 'Title'], ['phone', 'Phone'], ['consultant', 'Consultant'], ['classification', 'Classification'],
+  ['pot_feed_mill', 'Feed mill /month'], ['pot_broiler', 'Broiler /cycle'], ['pot_layer', 'Layer /year'], ['pot_breeder', 'Breeder /year'],
+  ['potentiality', 'Priority'], ['rep_email', 'Rep email'], ['capacity', 'Capacity'], ['address', 'Address'], ['notes', 'Notes'],
+];
+const IMPORT_ALIASES = { customers: 'name', customer: 'name', client: 'name', clientname: 'name', segment: 'segment', type: 'segment',
+  farmtype: 'farm_types', farms: 'farm_types', contactperson: 'contact_person', contact: 'contact_person', keyperson: 'contact_person', consultants: 'consultant',
+  class: 'classification', feedmill: 'pot_feed_mill', broiler: 'pot_broiler', layer: 'pot_layer', breeder: 'pot_breeder', repemail: 'rep_email' };
+const hdrKey = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+function importColumn(h) {
+  const k = hdrKey(h);
+  const hit = IMPORT_FIELDS.find(([key, label]) => hdrKey(label) === k || hdrKey(key) === k);
+  return hit ? hit[0] : IMPORT_ALIASES[k] || null;
+}
+// CSV / pasted-from-Excel text -> rows of cells (handles quotes, commas, tabs, semicolons)
+function parseTable(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/, 1)[0] || '';
+  const sep = first.includes('\t') ? '\t' : first.split(';').length > first.split(',').length ? ';' : ',';
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.map((r) => r.map((x) => x.trim())).filter((r) => r.some((x) => x));
+}
+const segFromText = (t) => {
+  const k = hdrKey(t); if (!k) return '';
+  const m = { feedmill: 'Feed mill', mill: 'Feed mill', fullaccount: 'Full account', full: 'Full account', farm: 'Farm', grower: 'Farm', farmer: 'Farm',
+    distributor: 'Distributor', office: 'Distributor', consultant: 'Consultant', doctor: 'Consultant', prescriber: 'Consultant' };
+  return m[k] || '';
+};
 Pages.import = async (view) => {
   if (!isManager()) return go('/more');
   setTitle('Import clients', 'more');
   view.innerHTML = `
     <div class="card small">
-      <p>Copy the rows from Excel and paste them below (or choose a CSV file). Columns in this order:</p>
-      <p><code>${IMPORT_COLS.join(' | ')}</code></p>
-      <p class="muted">Only <b>Name</b> is required. New areas are created automatically. Clients whose name already exists are skipped.</p>
+      <p>Copy the rows from Excel <b>with the title row</b> and paste them below (or choose a CSV file). Column titles:</p>
+      <p><code>${IMPORT_FIELDS.map(([, l]) => l).join(' | ')}</code></p>
+      <p class="muted"><b>Name</b> is required. <b>Type</b> = ${SEGMENTS.join(' / ')}. <b>Farm types</b> = Broiler, Layer, Breeder (separated by commas). Columns can be in any order and the ones you don't have can be left out.
+      Names of areas, governorates and consultants are matched to the spelling already in the app, so “Talrak” and “Tal Arak” become one. Clients whose name already exists are skipped.</p>
+      <button class="btn sm ghost" id="tpl">⬇ Download template</button>
     </div>
     <textarea id="paste" rows="8" placeholder="Paste rows here…"></textarea>
     <div class="row gap"><input type="file" id="file" accept=".csv,.txt"><button class="btn" id="preview">Preview</button></div>
     <div id="out"></div>`;
+  $('#tpl').onclick = () => downloadCSV('clients_template.csv', IMPORT_FIELDS.map(([, l]) => l),
+    [['Example farm', 'Farm', 'Broiler, Layer', 'Sharkia', 'Zagazig', 'Ahmed Ali', '', '01000000000', 'Dr. Mohamed', '', '', 50000, 100000, '', 'High', '', '', '', '']]);
   $('#file').onchange = async (e) => { const f = e.target.files[0]; if (f) $('#paste').value = await f.text(); };
   $('#preview').onclick = () => {
     const text = $('#paste').value.trim();
     if (!text) return toast('Paste rows first', 'err');
-    const sep = text.includes('\t') ? '\t' : ',';
-    let rows = text.split(/\r?\n/).map((l) => l.split(sep).map((x) => x.trim().replace(/^"|"$/g, ''))).filter((r) => r[0]);
-    if (/^name$/i.test(rows[0][0])) rows = rows.slice(1);
-    const existing = new Set(S.clients.map((c) => c.name.trim().toLowerCase()));
-    const items = rows.map((r) => {
-      const rep = r[2] ? S.profiles.find((p) => (p.email || '').toLowerCase() === r[2].toLowerCase()) : null;
-      const pot = POTS.find((p) => p.toLowerCase() === (r[6] || '').toLowerCase().trim()) || (/med/i.test(r[6] || '') ? 'Medium' : null);
-      return { r, rep, pot, dup: existing.has(r[0].toLowerCase()) };
+    const table = parseTable(text);
+    const cols = table[0].map(importColumn);
+    if (!cols.includes('name')) { $('#out').innerHTML = '<div class="card info small">The first row must be the column titles, including <b>Name</b>. Download the template to see the format.</div>'; return; }
+    const unknown = table[0].filter((h, i) => h && !cols[i]);
+    const existing = new Set(S.clients.map((c) => plainKey(c.name)));
+    const looseExisting = new Map(S.clients.map((c) => [nameKey(c.name), c.name]));
+    const seenNames = new Set();
+    // first spelling wins: start from what the app already has
+    const areaPool = S.areas.map((a) => a.name), govPool = pfValues('clients', 'governorate'), consPool = consultantPool();
+    const items = table.slice(1).map((cells) => {
+      const g = {}; cols.forEach((k, i) => { if (k) g[k] = cells[i] || ''; });
+      const warn = [];
+      const name = cleanTxt(g.name);
+      let seg = ''; if (g.segment) { seg = segFromText(g.segment); if (!seg) warn.push('type?'); }
+      const farms = FARM_TYPES.filter((t) => new RegExp('\\b' + t + '\\b', 'i').test(g.farm_types || ''));
+      const area = canonFrom(areaPool, g.area); if (area && !areaPool.includes(area)) areaPool.push(area);
+      const gov = canonFrom(govPool, g.governorate); if (gov && !govPool.includes(gov)) govPool.push(gov);
+      const cons = canonMulti(consPool, g.consultant); cons.split(' / ').filter(Boolean).forEach((t) => { if (!consPool.includes(t)) consPool.push(t); });
+      const pots = {};
+      POT_FIELDS.forEach((pf) => { const raw = String(g[pf.key] || '').replace(/[,\s]/g, ''); if (raw) { if (Number(raw) >= 0) pots[pf.key] = Number(raw); else warn.push(pf.label + '?'); } });
+      const rep = g.rep_email ? S.profiles.find((p) => (p.email || '').toLowerCase() === g.rep_email.toLowerCase()) : null;
+      if (g.rep_email && !rep) warn.push('rep not found');
+      const pot = POTS.find((p) => p.toLowerCase() === (g.potentiality || '').toLowerCase().trim()) || (/med/i.test(g.potentiality || '') ? 'Medium' : null);
+      const key = plainKey(name);
+      const dup = !name ? 'no name' : existing.has(key) ? 'exists – skip' : seenNames.has(key) ? 'twice in file – skip' : '';
+      if (name) seenNames.add(key);
+      if (!dup && looseExisting.has(nameKey(name))) warn.push('similar to ' + looseExisting.get(nameKey(name)));
+      return { g, name, seg, farms, area, gov, cons, pots, rep, pot, warn, dup };
     });
     const ok = items.filter((i) => !i.dup);
     $('#out').innerHTML = `
-      <div class="table-wrap"><table class="table small"><thead><tr>${IMPORT_COLS.map((c) => `<th>${c}</th>`).join('')}<th></th></tr></thead>
-      <tbody>${items.map((i) => `<tr class="${i.dup ? 'muted' : ''}">${IMPORT_COLS.map((_, k) => `<td>${esc(i.r[k] || '')}</td>`).join('')}
-        <td>${i.dup ? 'exists – skip' : i.r[2] && !i.rep ? '<span class="red">rep not found</span>' : '✓'}</td></tr>`).join('')}</tbody></table></div>
+      ${unknown.length ? `<p class="muted small">Ignored columns: ${esc(unknown.join(', '))}</p>` : ''}
+      <div class="table-wrap"><table class="table small"><thead><tr><th>Name</th><th>Type</th><th>Farm types</th><th>Area</th><th>Key person</th><th>Consultant</th><th></th></tr></thead>
+      <tbody>${items.map((i) => `<tr class="${i.dup ? 'muted' : ''}"><td>${esc(i.name)}</td><td>${esc(i.seg)}</td><td>${esc(i.farms.join(', '))}</td><td>${esc(i.area)}</td><td>${esc(i.g.contact_person || '')}</td><td>${esc(i.cons)}</td>
+      <td>${i.dup ? esc(i.dup) : i.warn.length ? `<span class="red">${esc(i.warn.join(', '))}</span>` : '✓'}</td></tr>`).join('')}</tbody></table></div>
       <button class="btn primary block" id="doImport" ${ok.length ? '' : 'disabled'}>Import ${ok.length} client${ok.length === 1 ? '' : 's'}</button>`;
     $('#doImport').onclick = async (e) => {
       e.target.disabled = true;
@@ -267,17 +329,21 @@ Pages.import = async (view) => {
       try {
         for (const i of ok) {
           let areaId = null;
-          const an = (i.r[1] || '').trim();
-          if (an) {
-            let a = S.areas.find((x) => x.name.trim().toLowerCase() === an.toLowerCase());
-            if (!a) { a = await Data.insert('areas', { name: an }); S.areas.push(a); }
+          if (i.area) {
+            let a = S.areas.find((x) => sameKey(x.name, i.area));
+            if (!a) { a = await Data.insert('areas', { name: i.area }); S.areas.push(a); }
             areaId = a.id;
           }
-          const c = await Data.insert('clients', {
-            name: i.r[0], area_id: areaId, rep_id: i.rep ? i.rep.id : (isAdmin() ? null : S.me.id),
-            contact_person: i.r[3] || null, contact_title: i.r[4] || null, phone: i.r[5] || null,
-            potentiality: i.pot, client_type: i.r[7] || null,
-          });
+          const g = i.g;
+          const row = {
+            name: i.name, segment: i.seg || null, client_type: i.seg || null, farm_types: i.farms, area_id: areaId,
+            governorate: i.gov || null, consultant: i.cons || null, classification: g.classification || null,
+            contact_person: g.contact_person || null, contact_title: g.contact_title || null, phone: g.phone || null,
+            capacity: g.capacity || null, address: g.address || null, notes: g.notes || null, potentiality: i.pot,
+            rep_id: i.rep ? i.rep.id : (isAdmin() ? null : S.me.id),
+          };
+          POT_FIELDS.forEach((pf) => { row[pf.key] = i.pots[pf.key] == null ? null : i.pots[pf.key]; });
+          const c = await Data.insert('clients', row);
           S.clients.push(c); n++;
           e.target.textContent = `Importing… ${n}/${ok.length}`;
         }
