@@ -86,6 +86,7 @@ Pages.more = async (view) => {
       ${isManager() ? '<a href="#/dashboard">📊 Dashboard</a>' : ''}
       ${isManager() ? '<a href="#/import">⬆ Import clients from Excel</a>' : ''}
       ${isManager() ? '<a href="#/lists">🗂 Lists: areas, products, competitors</a>' : ''}
+      ${isSuper() ? '<a href="#/companies">🏢 Companies & emails</a>' : ''}
       ${isAdmin() ? '<a href="#/users">👥 Users & roles</a>' : ''}
       <button id="installBtn">📲 Install on phone</button>
       ${Data.LIVE ? '<button id="pwBtn">🔑 Change password</button>' : ''}
@@ -137,6 +138,7 @@ Pages.users = async (view) => {
   if (!isAdmin()) return go('/more');
   setTitle('Users & roles', 'more');
   S.profiles = await Data.list('profiles', { order: 'full_name' });
+  if (isSuper() && Data.LIVE) S.companies = await Data.list('companies');
   const managers = S.profiles.filter((p) => p.role !== 'rep');
   view.innerHTML = `
     <div class="card info small">${Data.LIVE
@@ -151,7 +153,7 @@ Pages.users = async (view) => {
         ${field('Manager', `<select data-k="manager_id">${options(managers.filter((m) => m.id !== p.id), p.manager_id, { label: 'full_name', blank: '— none —' })}</select>`)}
         ${field('Phone', `<input data-k="phone" value="${esc(p.phone || '')}">`)}
       </div>
-      <div class="row-between"><span class="muted small">${esc(p.email || '')}</span>
+      <div class="row-between"><span class="muted small">${esc(p.email || '')}${isSuper() && p.company_id ? ' · ' + esc((S.companies || []).find((c) => c.id === p.company_id)?.name || '') : ''}</span>
         <label class="switch"><input type="checkbox" data-k="active" ${p.active !== false ? 'checked' : ''}> <span>Active</span></label></div>
     </div></div>`).join('')}
     ${Data.LIVE ? '' : '<button class="btn block" id="addUser">＋ Add demo user</button>'}`;
@@ -162,6 +164,7 @@ Pages.users = async (view) => {
     if (k === 'full_name' && !v) return toast('Name is required', 'err');
     try {
       await Data.update('profiles', id, { [k]: v });
+      if (k === 'role' && Data.LIVE) { const p0 = byId(S.profiles, id); const ae = (await Data.list('allowed_emails')).find((x) => (x.email || '').toLowerCase() === (p0.email || '').toLowerCase()); if (ae) await Data.update('allowed_emails', ae.id, { role: v }); }
       Object.assign(byId(S.profiles, id), { [k]: v });
       if (id === S.me.id) Object.assign(S.me, { [k]: v });
       toast('Saved');
@@ -170,6 +173,57 @@ Pages.users = async (view) => {
   }));
   if ($('#addUser')) $('#addUser').onclick = () => sheet('Add demo user', field('Name', '<input name="n" required>') + field('Email', '<input name="e" type="email" required>'),
     { onSubmit: async (fd) => { await Data.insert('profiles', { full_name: val(fd, 'n'), email: val(fd, 'e'), role: 'rep', manager_id: null, active: true }); route(); } });
+};
+
+
+// ---------- COMPANIES & EMAILS (super admin only) ----------
+Pages.companies = async (view) => {
+  if (!isSuper()) return go('/more');
+  setTitle('Companies & emails', 'more');
+  const [companies, emails, profiles] = await Promise.all([Data.list('companies', { order: 'name' }), Data.list('allowed_emails', { order: 'email' }), Data.list('profiles')]);
+  const hasAccount = (e) => profiles.some((p) => (p.email || '').toLowerCase() === e.toLowerCase());
+  view.innerHTML = `
+    <div class="card info small">Only you can add companies and emails. Steps for a new person: <b>1)</b> add his email here with his role, <b>2)</b> create his account in Supabase → Authentication → Users → Add user (same email + password + “Auto confirm”). An email that is not in a list below cannot create an account.</div>
+    ${companies.map((c) => {
+      const list = emails.filter((e) => e.company_id === c.id);
+      return `<div class="card"><div class="row-between"><b>${esc(c.name)}</b><span class="muted small">${list.length} email${list.length === 1 ? '' : 's'}</span></div>
+        ${list.map((e) => `<div class="row-between" data-eid="${e.id}" style="gap:8px;padding:6px 0;border-top:1px solid var(--line)">
+          <div><div>${esc(e.email)}</div><div class="muted small">${hasAccount(e.email) ? '✓ account created' : '⏳ no account yet'}</div></div>
+          <div class="row gap"><select data-k="role">${['manager', 'rep', 'admin'].map((r) => opt(r, r, r === e.role)).join('')}</select>
+          <button class="btn sm ghost" data-del="${e.id}" aria-label="Remove">✕</button></div></div>`).join('') || '<div class="muted small">No emails yet.</div>'}
+        <button class="btn sm block" data-add="${c.id}">＋ Add email to ${esc(c.name)}</button></div>`;
+    }).join('')}
+    <button class="btn block" id="addCompany">＋ New company</button>`;
+  $$('[data-eid] [data-k]', view).forEach((el) => (el.onchange = async () => {
+    const id = el.closest('[data-eid]').dataset.eid; const e = byId(emails, id);
+    try {
+      await Data.update('allowed_emails', id, { role: el.value });
+      const p = profiles.find((x) => (x.email || '').toLowerCase() === e.email.toLowerCase());
+      if (p) await Data.update('profiles', p.id, { role: el.value });
+      toast('Saved');
+    } catch (err) { toast(errMsg(err), 'err'); }
+  }));
+  $$('[data-del]', view).forEach((b) => (b.onclick = async () => {
+    const e = byId(emails, b.dataset.del);
+    if (!confirm(`Remove ${e.email} from the list?\nIf he already has an account, he stays — set him inactive from Users & roles to block him.`)) return;
+    try { await Data.remove('allowed_emails', e.id); toast('Removed'); route(); } catch (err) { toast(errMsg(err), 'err'); }
+  }));
+  $$('[data-add]', view).forEach((b) => (b.onclick = () => sheet('Add email', `
+    ${field('Email *', '<input name="email" type="email" required autocomplete="off">')}
+    ${field('Role', `<select name="role">${['rep', 'manager', 'admin'].map((r) => opt(r, r, r === 'rep')).join('')}</select>`)}`,
+  { onSubmit: async (fd) => {
+    const email = String(fd.get('email')).trim().toLowerCase();
+    const dup = emails.find((e) => e.email.toLowerCase() === email);
+    if (dup) { toast(`Already in ${byId(companies, dup.company_id).name}'s list`, 'err'); return false; }
+    await Data.insert('allowed_emails', { email, company_id: b.dataset.add, role: val(fd, 'role') });
+    toast('Added'); route();
+  } })));
+  $('#addCompany').onclick = () => sheet('New company', field('Company name *', '<input name="name" required autocomplete="off">'),
+    { onSubmit: async (fd) => {
+      const name = cleanTxt(fd.get('name'));
+      if (companies.some((c) => plainKey(c.name) === plainKey(name))) { toast('This company already exists', 'err'); return false; }
+      await Data.insert('companies', { name }); toast('Company added'); route();
+    } });
 };
 
 // ---------- LISTS (areas / our products) ----------

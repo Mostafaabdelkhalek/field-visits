@@ -25,6 +25,7 @@ const cprodLabel = (id) => {
   return co ? `${co} — ${cp.name}` : cp.name;
 };
 const isManager = () => S.me && (S.me.role === 'manager' || S.me.role === 'admin');
+const isSuper = () => S.me && S.me.is_super === true;
 const isAdmin = () => S.me && S.me.role === 'admin';
 
 // ---------- dates ----------

@@ -145,7 +145,7 @@
     return {
       currentUser: null,
       profiles: [
-        { id: P.admin, full_name: 'Admin', email: 'admin@demo', role: 'admin', manager_id: null, active: true },
+        { id: P.admin, full_name: 'Admin', email: 'admin@demo', role: 'admin', is_super: true, manager_id: null, active: true },
         { id: P.mgr, full_name: 'Kamal (Manager)', email: 'manager@demo', role: 'manager', manager_id: null, active: true },
         { id: P.r1, full_name: 'Ahmed (Rep)', email: 'ahmed@demo', role: 'rep', manager_id: P.mgr, active: true },
         { id: P.r2, full_name: 'Omar (Rep)', email: 'omar@demo', role: 'rep', manager_id: P.mgr, active: true },
